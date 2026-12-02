@@ -1,12 +1,7 @@
 name: Build Android APK (Tauri v2)
 
 on:
-  workflow_dispatch:
-    inputs:
-      release_tag:
-        description: 'Release tag to publish the APK under (for example v1.2.0)'
-        required: true
-        type: string
+  workflow_dispatch: {}
 
 permissions:
   contents: write
@@ -122,10 +117,17 @@ jobs:
           path: release-artifacts
 
       - name: Publish APK to GitHub Releases
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ inputs.release_tag }}
-          name: English Verbs ${{ inputs.release_tag }}
-          files: release-artifacts/app-signed.apk
-          fail_on_unmatched_files: true
-          generate_release_notes: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view latest-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create latest-build \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Latest English Verbs App" \
+              --notes "Automated Android build of English Verbs."
+          fi
+
+          gh release upload latest-build \
+            "release-artifacts/app-signed.apk#EnglishVerbs.apk" \
+            --clobber \
+            --repo "$GITHUB_REPOSITORY"
