@@ -27,6 +27,8 @@ jobs:
       - name: setup android sdk
         id: setup-android
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: install rust
         uses: dtolnay/rust-toolchain@stable
