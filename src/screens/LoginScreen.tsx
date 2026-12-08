@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Text, View, TouchableOpacity, ActivityIndicator, TextInput, KeyboardAvoidingView, ScrollView, Platform, useWindowDimensions } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
@@ -10,14 +10,166 @@ import tw from 'twrnc';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Login'>;
 
+const MOBILE_GOOGLE_CLIENT_ID = '364645965860-j2m30laq1notojgupjhqmuchq60q5n3p.apps.googleusercontent.com';
+const MOBILE_GOOGLE_REDIRECT_URI = 'com.googleusercontent.apps.364645965860-j2m30laq1notojgupjhqmuchq60q5n3p:/oauth2redirect';
+const MOBILE_GOOGLE_REDIRECT_SCHEME = 'com.googleusercontent.apps.364645965860-j2m30laq1notojgupjhqmuchq60q5n3p:';
+const GOOGLE_OAUTH_TRANSACTION_KEY = 'googleOAuthTransaction';
+
 export default function LoginScreen({ navigation }: Props) {
   const { signInAnonymously, signInWithGoogleCredential, signInWithEmail, loading } = useAuth();
   const { width } = useWindowDimensions();
   const isWide = width >= 760;
+  const isTauri = typeof window !== 'undefined' && Boolean((window as any).__TAURI_INTERNALS__);
+  const isMobile = typeof window !== 'undefined'
+    && /Android|iPhone|iPad/.test(window.navigator.userAgent);
+  const isTauriMobile = isTauri && isMobile;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!isTauriMobile) {
+      return;
+    }
+
+    let isCancelled = false;
+    let unlisten: (() => void) | undefined;
+    const handledUrls = new Set<string>();
+
+    const handleGoogleRedirect = async (url: string) => {
+      if (handledUrls.has(url)) {
+        return;
+      }
+
+      let callback: URL;
+      try {
+        callback = new URL(url);
+      } catch {
+        return;
+      }
+
+      if (callback.protocol !== MOBILE_GOOGLE_REDIRECT_SCHEME) {
+        return;
+      }
+      handledUrls.add(url);
+
+      const params = new URLSearchParams(callback.search);
+      new URLSearchParams(callback.hash.slice(1)).forEach((value, key) => {
+        if (!params.has(key)) {
+          params.set(key, value);
+        }
+      });
+
+      const transactionValue = window.localStorage.getItem(GOOGLE_OAUTH_TRANSACTION_KEY);
+      if (!transactionValue) {
+        return;
+      }
+
+      let parsedTransaction: unknown;
+      try {
+        parsedTransaction = JSON.parse(transactionValue);
+      } catch {
+        window.localStorage.removeItem(GOOGLE_OAUTH_TRANSACTION_KEY);
+        setError('No se pudo recuperar el inicio de sesión. Inténtalo de nuevo.');
+        return;
+      }
+
+      if (
+        typeof parsedTransaction !== 'object'
+        || parsedTransaction === null
+        || !('state' in parsedTransaction)
+        || !('codeVerifier' in parsedTransaction)
+        || typeof parsedTransaction.state !== 'string'
+        || typeof parsedTransaction.codeVerifier !== 'string'
+      ) {
+        window.localStorage.removeItem(GOOGLE_OAUTH_TRANSACTION_KEY);
+        setError('No se pudo recuperar el inicio de sesión. Inténtalo de nuevo.');
+        return;
+      }
+      const transaction = {
+        state: parsedTransaction.state,
+        codeVerifier: parsedTransaction.codeVerifier,
+      };
+
+      if (params.get('state') !== transaction.state) {
+        console.warn('Ignoring Google OAuth redirect with an unexpected state');
+        return;
+      }
+
+      setAuthLoading(true);
+      setError('');
+      window.localStorage.removeItem(GOOGLE_OAUTH_TRANSACTION_KEY);
+
+      try {
+        const oauthError = params.get('error');
+        if (oauthError) {
+          throw new Error(params.get('error_description') || oauthError);
+        }
+
+        const code = params.get('code');
+        if (!code) {
+          throw new Error('Google no devolvió un código de autorización.');
+        }
+
+        const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            client_id: MOBILE_GOOGLE_CLIENT_ID,
+            code,
+            code_verifier: transaction.codeVerifier,
+            grant_type: 'authorization_code',
+            redirect_uri: MOBILE_GOOGLE_REDIRECT_URI,
+          }).toString(),
+        });
+        const tokens: { id_token?: string; access_token?: string; error_description?: string } =
+          await tokenResponse.json();
+
+        if (!tokenResponse.ok) {
+          throw new Error(tokens.error_description || 'No se pudieron verificar las credenciales de Google.');
+        }
+        if (!tokens.id_token) {
+          throw new Error('Google no devolvió un token de identidad.');
+        }
+
+        await signInWithGoogleCredential(
+          GoogleAuthProvider.credential(tokens.id_token, tokens.access_token),
+        );
+      } catch (callbackError) {
+        console.error('Failed to handle Google OAuth redirect', callbackError);
+        setError(`Error al iniciar con Google: ${callbackError instanceof Error ? callbackError.message : String(callbackError)}`);
+      } finally {
+        setAuthLoading(false);
+      }
+    };
+
+    const registerDeepLinkHandler = async () => {
+      try {
+        const { getCurrent, onOpenUrl } = await import('@tauri-apps/plugin-deep-link');
+        unlisten = await onOpenUrl((urls) => {
+          urls.forEach((url) => void handleGoogleRedirect(url));
+        });
+        if (isCancelled) {
+          unlisten();
+          return;
+        }
+
+        const currentUrls = await getCurrent();
+        currentUrls?.forEach((url) => void handleGoogleRedirect(url));
+      } catch (callbackError) {
+        console.error('Failed to listen for Google OAuth redirects', callbackError);
+        setError('No se pudo preparar el inicio de sesión con Google.');
+      }
+    };
+
+    void registerDeepLinkHandler();
+
+    return () => {
+      isCancelled = true;
+      unlisten?.();
+    };
+  }, [isTauriMobile, signInWithGoogleCredential]);
 
   const handleEmailSignIn = async () => {
     if (!email || !password) {
@@ -43,81 +195,41 @@ export default function LoginScreen({ navigation }: Props) {
 
   const handleGoogleSignIn = async () => {
     try {
-      // Check if running in Tauri
-      const isTauri = typeof window !== 'undefined' && (window as any).__TAURI_INTERNALS__;
-
       if (isTauri) {
-        const isMobile = window.navigator.userAgent.includes('Android') || window.navigator.userAgent.includes('iPhone') || window.navigator.userAgent.includes('iPad');
-
         if (isMobile) {
-          const { onOpenUrl } = await import('@tauri-apps/plugin-deep-link');
           const { openUrl } = await import('@tauri-apps/plugin-opener');
-
-          const clientId = "364645965860-j2m30laq1notojgupjhqmuchq60q5n3p.apps.googleusercontent.com";
-          const redirectUri = `com.googleusercontent.apps.364645965860-j2m30laq1notojgupjhqmuchq60q5n3p:/oauth2redirect`;
-
-          const generateRandomString = (length: number) => {
-            const charset = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
-            let result = '';
-            for (let i = 0; i < length; i++) {
-              result += charset.charAt(Math.floor(Math.random() * charset.length));
-            }
-            return result;
-          };
-
-          const sha256 = async (plain: string) => {
-            const encoder = new TextEncoder();
-            const data = encoder.encode(plain);
-            const hash = await window.crypto.subtle.digest('SHA-256', data);
-            return hash;
-          };
-
-          const base64urlencode = (a: ArrayBuffer) => {
-            return btoa(String.fromCharCode.apply(null, new Uint8Array(a) as any))
+          const randomBytes = (length: number) => {
+            const bytes = new Uint8Array(length);
+            window.crypto.getRandomValues(bytes);
+            return btoa(String.fromCharCode(...bytes))
               .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
           };
+          const codeVerifier = randomBytes(32);
+          const state = randomBytes(16);
+          const challengeBytes = await window.crypto.subtle.digest(
+            'SHA-256',
+            new TextEncoder().encode(codeVerifier),
+          );
+          const codeChallenge = btoa(String.fromCharCode(...new Uint8Array(challengeBytes)))
+            .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-          const codeVerifier = generateRandomString(64);
-          const codeChallenge = base64urlencode(await sha256(codeVerifier));
+          window.localStorage.setItem(
+            GOOGLE_OAUTH_TRANSACTION_KEY,
+            JSON.stringify({ state, codeVerifier }),
+          );
 
-          const state = generateRandomString(16);
-          const scope = encodeURIComponent('email profile openid');
-          const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=${scope}&state=${state}&code_challenge=${codeChallenge}&code_challenge_method=S256`;
+          const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+          authUrl.search = new URLSearchParams({
+            client_id: MOBILE_GOOGLE_CLIENT_ID,
+            redirect_uri: MOBILE_GOOGLE_REDIRECT_URI,
+            response_type: 'code',
+            scope: 'email profile openid',
+            state,
+            code_challenge: codeChallenge,
+            code_challenge_method: 'S256',
+          }).toString();
 
-          await onOpenUrl(async (urls) => {
-            const url = urls[0];
-            if (url && url.includes('code=')) {
-              try {
-                const params = new URLSearchParams(url.split('?')[1] || url.split('#')[1] || '');
-                const code = params.get('code');
-                const returnedState = params.get('state');
-
-                if (code && returnedState === state) {
-                  const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: new URLSearchParams({
-                      client_id: clientId,
-                      code: code,
-                      code_verifier: codeVerifier,
-                      grant_type: 'authorization_code',
-                      redirect_uri: redirectUri,
-                    }).toString(),
-                  });
-
-                  const tokens = await tokenResponse.json();
-                  if (tokens.id_token) {
-                    const credential = GoogleAuthProvider.credential(tokens.id_token, tokens.access_token);
-                    await signInWithGoogleCredential(credential);
-                  }
-                }
-              } catch (e) {
-                console.error('Failed to handle OAuth redirect', e);
-              }
-            }
-          });
-
-          await openUrl(authUrl);
+          await openUrl(authUrl.toString());
           return;
         }
 
@@ -155,7 +267,7 @@ export default function LoginScreen({ navigation }: Props) {
       await signInWithPopup(auth, provider);
     } catch (error: any) {
       console.error('Error with Google sign in:', error);
-      alert(`Error al iniciar con Google: ${error.message || error}`);
+      setError(`Error al iniciar con Google: ${error.message || error}`);
     }
   };
 
