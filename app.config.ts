@@ -11,7 +11,14 @@ const config: ExpoConfig = {
     'com.googleusercontent.apps.364645965860-j2m30laq1notojgupjhqmuchq60q5n3p',
   ],
   userInterfaceStyle: 'light',
-  platforms: ['ios', 'android'],
+  platforms: ['ios', 'android', 'web'],
+  web: {
+    bundler: 'metro',
+    favicon: './assets/favicon.png',
+  },
+  experiments: {
+    baseUrl: '/english-verbs-app',
+  },
   ios: {
     supportsTablet: true,
     bundleIdentifier: 'com.jbelborja.englishverbsapp',

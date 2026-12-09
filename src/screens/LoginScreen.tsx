@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Alert, Text, View, TouchableOpacity, ActivityIndicator, TextInput, KeyboardAvoidingView, ScrollView, Platform, useWindowDimensions } from 'react-native';
 import { useAuth } from '../context/AuthContext';
-import { GoogleAuthProvider } from 'firebase/auth';
+import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { auth } from '../config/firebase';
 import * as AuthSession from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -56,6 +57,20 @@ export default function LoginScreen({ navigation }: Props) {
   };
 
   const handleGoogleSignIn = async () => {
+    if (Platform.OS === 'web') {
+      setError('');
+      setAuthLoading(true);
+      try {
+        await signInWithPopup(auth, new GoogleAuthProvider());
+      } catch (error: any) {
+        console.error('Error with Google sign in:', error);
+        setError(`Error al iniciar con Google: ${error.message || error}`);
+      } finally {
+        setAuthLoading(false);
+      }
+      return;
+    }
+
     if (!googleRequest || !discovery) {
       setError('El inicio de sesión con Google aún no está listo. Inténtalo de nuevo.');
       return;
