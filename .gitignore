@@ -3,13 +3,14 @@ node_modules/
 
 # build
 dist/
-dist-ssr/
+.expo/
+android/.gradle/
+android/app/build/
+ios/build/
+ios/Pods/
 *.local
 .env
 .env.local
-
-# Tauri
-src-tauri/target/
 
 # debug
 npm-debug.*
@@ -30,6 +31,3 @@ my-release-key.jks
 
 # typescript
 *.tsbuildinfo
-
-# Keep local CLI cache files from the removed Supabase setup untracked
-supabase/.temp/
