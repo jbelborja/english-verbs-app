@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { Alert, Linking, Platform } from 'react-native';
 
 const VERSION_MANIFEST_URL =
-  'https://github.com/jbelborja17/english-verbs-app/releases/download/latest-build/version.json';
+  'https://github.com/jbelborja/english-verbs-app/releases/download/latest-build/version.json';
 const REQUEST_TIMEOUT_MS = 5000;
 
 export interface AndroidReleaseInfo {
