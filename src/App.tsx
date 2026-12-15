@@ -2,7 +2,9 @@
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { RootStackParamList } from './navigation/types';
+import { useEffect } from 'react';
 import { ActivityIndicator, View, Text } from 'react-native';
+import { promptForAndroidUpdate } from './services/appUpdate';
 
 import HomeScreen from './screens/HomeScreen';
 import QuizScreen from './screens/QuizScreen';
@@ -147,6 +149,10 @@ function AppNavigator() {
 }
 
 export default function App() {
+  useEffect(() => {
+    void promptForAndroidUpdate();
+  }, []);
+
   return (
     <AuthProvider>
       <SessionProvider>

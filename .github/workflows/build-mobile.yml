@@ -12,17 +12,98 @@ on:
           - all
           - android
           - ios
+      bump:
+        description: Version bump type
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+          - none
 
 permissions:
   contents: write
 
 jobs:
+  bump-version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      version_code: ${{ steps.bump.outputs.version_code }}
+      sha: ${{ steps.bump.outputs.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Bump app version
+        id: bump
+        env:
+          BUMP_TYPE: ${{ inputs.bump }}
+        run: |
+          node -e "
+            const fs = require('fs');
+            const bump = process.env.BUMP_TYPE || 'patch';
+
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            let appConfig = fs.readFileSync('app.config.ts', 'utf8');
+
+            const versionMatch = appConfig.match(/version:\s*'(\d+)\.(\d+)\.(\d+)'/);
+            const codeMatch = appConfig.match(/versionCode:\s*(\d+)/);
+            if (!versionMatch || !codeMatch) {
+              throw new Error('Could not find version or versionCode in app.config.ts');
+            }
+
+            let major = Number(versionMatch[1]);
+            let minor = Number(versionMatch[2]);
+            let patch = Number(versionMatch[3]);
+            let versionCode = Number(codeMatch[1]);
+
+            if (bump !== 'none') {
+              if (bump === 'major') {
+                major += 1; minor = 0; patch = 0;
+              } else if (bump === 'minor') {
+                minor += 1; patch = 0;
+              } else {
+                patch += 1;
+              }
+              versionCode += 1;
+
+              const newVersion = major + '.' + minor + '.' + patch;
+              pkg.version = newVersion;
+              fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+
+              appConfig = appConfig
+                .replace(/version:\s*'\d+\.\d+\.\d+'/, \"version: '\" + newVersion + \"'\")
+                .replace(/versionCode:\s*\d+/, 'versionCode: ' + versionCode);
+              fs.writeFileSync('app.config.ts', appConfig);
+            }
+
+            const finalVersion = major + '.' + minor + '.' + patch;
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + finalVersion + '\n');
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version_code=' + versionCode + '\n');
+          "
+
+          if [ "${{ inputs.bump }}" != "none" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package.json app.config.ts
+            git commit -m "chore: bump version to v${{ steps.bump.outputs.version }} (${{ steps.bump.outputs.version_code }}) [skip ci]"
+            git push
+          fi
+
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   android:
+    needs: bump-version
     if: ${{ inputs.platform == 'android' || inputs.platform == 'all' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.bump-version.outputs.sha }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -69,11 +150,14 @@ jobs:
           retention-days: 7
 
   ios:
+    needs: bump-version
     if: ${{ inputs.platform == 'ios' || inputs.platform == 'all' }}
     runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.bump-version.outputs.sha }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -126,7 +210,7 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [android, ios]
+    needs: [bump-version, android, ios]
     if: ${{ always() && (needs.android.result == 'success' || needs.ios.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
@@ -140,6 +224,8 @@ jobs:
       - name: Publish apps to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP_VERSION: ${{ needs.bump-version.outputs.version }}
+          APP_VERSION_CODE: ${{ needs.bump-version.outputs.version_code }}
         run: |
           if ! gh release view latest-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create latest-build \
@@ -152,6 +238,19 @@ jobs:
           if [ -f release-artifacts/app-release.apk ]; then
             gh release upload latest-build \
               "release-artifacts/app-release.apk#EnglishVerbs.apk" \
+              --clobber \
+              --repo "$GITHUB_REPOSITORY"
+
+            node -e "
+              const fs = require('fs');
+              fs.writeFileSync('release-artifacts/version.json', JSON.stringify({
+                version: process.env.APP_VERSION,
+                versionCode: Number(process.env.APP_VERSION_CODE || 1),
+                apkUrl: 'https://github.com/' + process.env.GITHUB_REPOSITORY + '/releases/download/latest-build/EnglishVerbs.apk',
+              }, null, 2));
+            "
+            gh release upload latest-build \
+              "release-artifacts/version.json#version.json" \
               --clobber \
               --repo "$GITHUB_REPOSITORY"
           fi
