@@ -236,8 +236,9 @@ jobs:
           fi
 
           if [ -f release-artifacts/app-release.apk ]; then
+            mv release-artifacts/app-release.apk release-artifacts/EnglishVerbs.apk
             gh release upload latest-build \
-              "release-artifacts/app-release.apk#EnglishVerbs.apk" \
+              "release-artifacts/EnglishVerbs.apk#EnglishVerbs.apk" \
               --clobber \
               --repo "$GITHUB_REPOSITORY"
 
