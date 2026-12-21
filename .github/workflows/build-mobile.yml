@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   bump-version:
@@ -32,7 +33,6 @@ jobs:
     outputs:
       version: ${{ steps.bump.outputs.version }}
       version_code: ${{ steps.bump.outputs.version_code }}
-      sha: ${{ steps.bump.outputs.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -93,171 +93,55 @@ jobs:
             git push
           fi
 
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-  android:
+  build:
     needs: bump-version
+    uses: jbelborja/shared-workflows/.github/workflows/build-mobile.yml@main
+    with:
+      platform: ${{ inputs.platform }}
+      app-name: EnglishVerbs
+      artifact-prefix: english-verbs
+      # Expo 54 / React Native 0.81 uses Kotlin 2.x; do not force Kotlin 1.9.25.
+      fix-kotlin: false
+      android-package: com.jbelborja.englishverbsapp
+      ios-bundle-id: com.jbelborja.englishverbsapp
+      ios-runner: macos-15
+      ios-target: device
+      ios-deployment-target: "15.1"
+      ios-firebase-native-pods: false
+      release-tag: latest-build
+      release-title: "Latest English Verbs Apps"
+      release-notes: "On-demand Android APK and iOS IPA builds. The APK is debug-signed; the IPA is unsigned and requires Apple signing for device or App Store distribution."
+    secrets:
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      GOOGLE_SERVICE_INFO_PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+      DOTENV_CONTENT: ${{ secrets.DOTENV_CONTENT }}
+      EXPO_PUBLIC_FIREBASE_API_KEY: ${{ secrets.EXPO_PUBLIC_FIREBASE_API_KEY || secrets.VITE_FIREBASE_API_KEY }}
+      EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ secrets.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+      EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.EXPO_PUBLIC_FIREBASE_PROJECT_ID || secrets.VITE_FIREBASE_PROJECT_ID }}
+      EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ secrets.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+      EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+      EXPO_PUBLIC_FIREBASE_APP_ID: ${{ secrets.EXPO_PUBLIC_FIREBASE_APP_ID || secrets.VITE_FIREBASE_APP_ID }}
+
+  publish-version-manifest:
+    needs: [bump-version, build]
     if: ${{ inputs.platform == 'android' || inputs.platform == 'all' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.bump-version.outputs.sha }}
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: zulu
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006'
-
-      - name: Install dependencies
-        run: npm ci --legacy-peer-deps
-
-      - name: Generate Android project
-        run: npx expo prebuild --platform android --clean --no-install
-
-      - name: Build release APK
-        working-directory: android
-        run: ./gradlew --build-cache assembleRelease
-        env:
-          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ secrets.EXPO_PUBLIC_FIREBASE_API_KEY || secrets.VITE_FIREBASE_API_KEY }}
-          EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ secrets.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || secrets.VITE_FIREBASE_AUTH_DOMAIN }}
-          EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.EXPO_PUBLIC_FIREBASE_PROJECT_ID || secrets.VITE_FIREBASE_PROJECT_ID }}
-          EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ secrets.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || secrets.VITE_FIREBASE_STORAGE_BUCKET }}
-          EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
-          EXPO_PUBLIC_FIREBASE_APP_ID: ${{ secrets.EXPO_PUBLIC_FIREBASE_APP_ID || secrets.VITE_FIREBASE_APP_ID }}
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: english-verbs-android
-          path: android/app/build/outputs/apk/release/app-release.apk
-          retention-days: 7
-
-  ios:
-    needs: bump-version
-    if: ${{ inputs.platform == 'ios' || inputs.platform == 'all' }}
-    runs-on: macos-15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.bump-version.outputs.sha }}
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci --legacy-peer-deps
-
-      - name: Generate iOS project
-        run: npx expo prebuild --platform ios --clean --no-install
-
-      - name: Install CocoaPods dependencies
-        run: pod install --project-directory=ios
-        env:
-          LANG: en_US.UTF-8
-
-      - name: Build iOS release
-        run: |
-          xcodebuild \
-            -workspace ios/EnglishVerbs.xcworkspace \
-            -scheme EnglishVerbs \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build/ios \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            build
-        env:
-          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ secrets.EXPO_PUBLIC_FIREBASE_API_KEY || secrets.VITE_FIREBASE_API_KEY }}
-          EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ secrets.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || secrets.VITE_FIREBASE_AUTH_DOMAIN }}
-          EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.EXPO_PUBLIC_FIREBASE_PROJECT_ID || secrets.VITE_FIREBASE_PROJECT_ID }}
-          EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ secrets.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || secrets.VITE_FIREBASE_STORAGE_BUCKET }}
-          EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
-          EXPO_PUBLIC_FIREBASE_APP_ID: ${{ secrets.EXPO_PUBLIC_FIREBASE_APP_ID || secrets.VITE_FIREBASE_APP_ID }}
-
-      - name: Package unsigned IPA
-        run: |
-          mkdir -p Payload
-          cp -R build/ios/Build/Products/Release-iphoneos/EnglishVerbs.app Payload/
-          (cd Payload && zip -qr ../EnglishVerbs.ipa EnglishVerbs.app)
-
-      - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: english-verbs-ios
-          path: EnglishVerbs.ipa
-          retention-days: 7
-
-  release:
-    needs: [bump-version, android, ios]
-    if: ${{ always() && (needs.android.result == 'success' || needs.ios.result == 'success') }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download app artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: english-verbs-*
-          path: release-artifacts
-          merge-multiple: true
-
-      - name: Publish apps to GitHub Releases
+      - name: Upload version.json to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APP_VERSION: ${{ needs.bump-version.outputs.version }}
           APP_VERSION_CODE: ${{ needs.bump-version.outputs.version_code }}
         run: |
-          if ! gh release view latest-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create latest-build \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
-              --title "Latest English Verbs Apps" \
-              --notes "On-demand Android APK and iOS IPA builds. The APK is debug-signed; the IPA is unsigned and requires Apple signing for device or App Store distribution."
-          fi
-
-          if [ -f release-artifacts/app-release.apk ]; then
-            mv release-artifacts/app-release.apk release-artifacts/EnglishVerbs.apk
-            gh release upload latest-build \
-              "release-artifacts/EnglishVerbs.apk#EnglishVerbs.apk" \
-              --clobber \
-              --repo "$GITHUB_REPOSITORY"
-
-            node -e "
-              const fs = require('fs');
-              fs.writeFileSync('release-artifacts/version.json', JSON.stringify({
-                version: process.env.APP_VERSION,
-                versionCode: Number(process.env.APP_VERSION_CODE || 1),
-                apkUrl: 'https://github.com/' + process.env.GITHUB_REPOSITORY + '/releases/download/latest-build/EnglishVerbs.apk',
-              }, null, 2));
-            "
-            gh release upload latest-build \
-              "release-artifacts/version.json#version.json" \
-              --clobber \
-              --repo "$GITHUB_REPOSITORY"
-          fi
-          if [ -f release-artifacts/EnglishVerbs.ipa ]; then
-            gh release upload latest-build \
-              "release-artifacts/EnglishVerbs.ipa#EnglishVerbs.ipa" \
-              --clobber \
-              --repo "$GITHUB_REPOSITORY"
-          fi
+          node -e "
+            const fs = require('fs');
+            fs.writeFileSync('version.json', JSON.stringify({
+              version: process.env.APP_VERSION,
+              versionCode: Number(process.env.APP_VERSION_CODE || 1),
+              apkUrl: 'https://github.com/' + process.env.GITHUB_REPOSITORY + '/releases/download/latest-build/EnglishVerbs.apk',
+            }, null, 2));
+          "
+          gh release upload latest-build \
+            "version.json#version.json" \
+            --clobber \
+            --repo "$GITHUB_REPOSITORY"
