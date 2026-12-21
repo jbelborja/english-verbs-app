@@ -36,6 +36,20 @@ const config: ExpoConfig = {
     resizeMode: 'contain',
     backgroundColor: '#f5f8ff',
   },
+  plugins: [
+    [
+      '@jbelborja/expo-kit/plugin',
+      {
+        // Expo 54 / React Native 0.81 uses Kotlin 2.x; do not force Kotlin 1.9.25.
+        fixKotlin: false,
+        // Uses the Firebase JS SDK rather than @react-native-firebase/*.
+        patchPodfile: false,
+        iosDeploymentTarget: '15.1',
+        firebaseNativePods: false,
+        swiftVersion: '5.0',
+      },
+    ],
+  ],
 };
 
 export default config;
