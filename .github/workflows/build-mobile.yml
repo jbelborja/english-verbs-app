@@ -33,6 +33,7 @@ jobs:
     outputs:
       version: ${{ steps.bump.outputs.version }}
       version_code: ${{ steps.bump.outputs.version_code }}
+      sha: ${{ steps.sha.outputs.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -85,19 +86,28 @@ jobs:
             fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version_code=' + versionCode + '\n');
           "
 
-          if [ "${{ inputs.bump }}" != "none" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add package.json app.config.ts
-            git commit -m "chore: bump version to v${{ steps.bump.outputs.version }} (${{ steps.bump.outputs.version_code }}) [skip ci]"
-            git push
-          fi
+      - name: Commit and push bumped version
+        if: ${{ inputs.bump != 'none' }}
+        env:
+          APP_VERSION: ${{ steps.bump.outputs.version }}
+          APP_VERSION_CODE: ${{ steps.bump.outputs.version_code }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json app.config.ts
+          git commit -m "chore: bump version to v${APP_VERSION} (${APP_VERSION_CODE}) [skip ci]"
+          git push
+
+      - name: Record commit SHA
+        id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   build:
     needs: bump-version
     uses: jbelborja/shared-workflows/.github/workflows/build-mobile.yml@main
     with:
       platform: ${{ inputs.platform }}
+      ref: ${{ needs.bump-version.outputs.sha }}
       app-name: EnglishVerbs
       artifact-prefix: english-verbs
       # Expo 54 / React Native 0.81 uses Kotlin 2.x; do not force Kotlin 1.9.25.

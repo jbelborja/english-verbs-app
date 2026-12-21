@@ -26,6 +26,7 @@ const config: ExpoConfig = {
   android: {
     package: 'com.jbelborja.englishverbsapp',
     versionCode: 3,
+    permissions: ['android.permission.REQUEST_INSTALL_PACKAGES'],
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       backgroundColor: '#ffffff',
