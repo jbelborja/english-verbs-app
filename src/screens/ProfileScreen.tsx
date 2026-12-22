@@ -6,7 +6,7 @@ import tw from 'twrnc';
 
 export default function ProfileScreen() {
     const { user, logout } = useAuth();
-    const { history, loadingHistory } = useSession();
+    const { history, loadingHistory, historyError, saveError, refreshHistory } = useSession();
 
     if (loadingHistory) {
         return (
@@ -59,10 +59,27 @@ export default function ProfileScreen() {
             <View style={styles.historySection}>
                 <Text style={styles.sectionTitle}>Historial Completo</Text>
 
+                {(saveError || historyError) && (
+                    <View style={styles.errorBanner}>
+                        <Text style={styles.errorText}>{saveError || historyError}</Text>
+                        <TouchableOpacity style={styles.retryButton} onPress={refreshHistory}>
+                            <Text style={styles.retryText}>Reintentar</Text>
+                        </TouchableOpacity>
+                    </View>
+                )}
+
                 {history.length === 0 ? (
                     <View style={styles.emptyContainer}>
-                        <Text style={styles.emptyText}>Todavía no has realizado ejercicios.</Text>
-                        <Text style={styles.emptySubtext}>¡Comienza uno ahora desde la pantalla de inicio!</Text>
+                        <Text style={styles.emptyText}>
+                            {historyError
+                                ? 'No se pudo obtener tu historial.'
+                                : 'Todavía no has realizado ejercicios.'}
+                        </Text>
+                        <Text style={styles.emptySubtext}>
+                            {historyError
+                                ? 'Comprueba tu conexión o la configuración de Firebase.'
+                                : '¡Comienza uno ahora desde la pantalla de inicio!'}
+                        </Text>
                     </View>
                 ) : (
                     <FlatList
@@ -100,4 +117,8 @@ const styles = {
     logoutText: tw`text-sm font-bold text-[#dc2626]`,
     loadingContainer: tw`flex-1 items-center justify-center bg-[#f5f8ff]`,
     loadingText: tw`mt-3 text-base text-[#65718a]`,
+    errorBanner: tw`mb-4 rounded-2xl border border-[#fecaca] bg-[#fef2f2] p-4`,
+    errorText: tw`text-sm font-semibold text-[#b91c1c]`,
+    retryButton: tw`mt-2 self-start rounded-lg bg-[#dc2626] px-3 py-1.5`,
+    retryText: tw`text-xs font-bold text-white`,
 };

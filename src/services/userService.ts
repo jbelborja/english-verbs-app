@@ -1,55 +1,68 @@
 import {
-    addDoc,
-    collection,
-    getDocs,
-    limit,
-    orderBy,
+    get,
+    limitToLast,
+    orderByChild,
+    push,
     query,
-    Timestamp,
-} from 'firebase/firestore';
-import { db } from '../config/firebase';
+    ref,
+    serverTimestamp,
+    set,
+} from 'firebase/database';
+import { rtdb } from '../config/firebase';
 import { QuizResult } from '../context/SessionContext';
 
 export const userService = {
     /**
-     * Saves a quiz result to the signed-in user's Firestore history.
+     * Saves a quiz result to the signed-in user's Firebase Realtime Database history.
      */
     async saveQuizResult(userId: string, result: Omit<QuizResult, 'id' | 'date'>) {
         try {
-            await addDoc(collection(db, 'users', userId, 'results'), {
-                ...result,
-                date: Timestamp.now(),
+            const resultsRef = ref(rtdb, `users/${userId}/results`);
+            const newResultRef = push(resultsRef);
+            await set(newResultRef, {
+                score: result.score,
+                total: result.total,
+                mode: result.mode,
+                date: serverTimestamp(),
             });
         } catch (error) {
-            console.error('Error saving quiz result to Firestore:', error);
+            console.error('Error saving quiz result to Realtime Database:', error);
             throw error;
         }
     },
 
     /**
-     * Fetches the latest quiz results for a user from Firestore.
+     * Fetches the latest quiz results for a user from Firebase Realtime Database.
      */
     async getQuizHistory(userId: string): Promise<QuizResult[]> {
         try {
             const resultsQuery = query(
-                collection(db, 'users', userId, 'results'),
-                orderBy('date', 'desc'),
-                limit(50),
+                ref(rtdb, `users/${userId}/results`),
+                orderByChild('date'),
+                limitToLast(50),
             );
-            const snapshot = await getDocs(resultsQuery);
+            const snapshot = await get(resultsQuery);
 
-            return snapshot.docs.map((resultDoc) => {
-                const data = resultDoc.data();
-                return {
-                    id: resultDoc.id,
+            if (!snapshot.exists()) {
+                return [];
+            }
+
+            const results: QuizResult[] = [];
+            snapshot.forEach((childSnapshot) => {
+                const data = childSnapshot.val();
+                results.push({
+                    id: childSnapshot.key || String(results.length),
                     score: data.score,
                     total: data.total,
                     mode: data.mode,
-                    date: data.date instanceof Timestamp ? data.date.toDate() : new Date(data.date),
-                } as QuizResult;
+                    date: typeof data.date === 'number' ? new Date(data.date) : new Date(data.date),
+                });
             });
+
+            // orderByChild('date') + limitToLast(50) returns ascending order; reverse for newest first.
+            return results.reverse();
         } catch (error) {
-            console.error('Error fetching quiz history from Firestore:', error);
+            console.error('Error fetching quiz history from Realtime Database:', error);
             throw error;
         }
     }

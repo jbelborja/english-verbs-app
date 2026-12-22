@@ -1,0 +1,16 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        "results": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".indexOn": ["date"],
+          "$resultId": {
+            ".write": "auth != null && auth.uid === $uid && !data.exists()",
+            ".validate": "newData.hasChildren(['score', 'total', 'mode', 'date']) && newData.child('score').isNumber() && newData.child('total').isNumber() && newData.child('score').val() >= 0 && newData.child('score').val() <= newData.child('total').val() && newData.child('total').val() > 0 && (newData.child('mode').val() === 'typed' || newData.child('mode').val() === 'choice' || newData.child('mode').val() === 'drag') && newData.child('date').isNumber()"
+          }
+        }
+      }
+    }
+  }
+}

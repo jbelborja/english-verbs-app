@@ -12,14 +12,14 @@ A cross-platform **React Native + Expo (TypeScript)** app for practicing 30 Engl
   - **Escribe la respuesta (`typed`)** — type the missing verb forms
   - **Ordena las palabras (`drag`)** — assemble each verb by placing words in order
 - **Authentication (Firebase Auth):** Email/password, password reset, anonymous guest mode, and Google sign-in (`signInWithPopup` on web, `expo-auth-session` with PKCE on mobile).
-- **Progress History (Cloud Firestore):** Quiz results are stored per user at `users/{userId}/results/{resultId}` and displayed in the profile screen.
+- **Progress History (Firebase Realtime Database):** Quiz results are stored per user at `users/{userId}/results/{resultId}` and displayed in the profile screen. (Uses the Firebase Spark free tier — **no billing activated**, so Cloud Firestore and Cloud Storage must not be used.)
 - **Android Self-Update:** Checks `latest-build/version.json` on GitHub Releases, compares `versionCode` (with semver fallback), downloads the APK to cache via `expo-file-system`, and opens the Android package installer via `expo-intent-launcher` (with a browser fallback).
 
 ## Tech Stack
 
 - **Framework:** Expo SDK 54, React Native 0.81, React 19, TypeScript
 - **Navigation:** `@react-navigation/native` (Native Stack for auth/quiz/summary + Drawer for Home/Profile)
-- **Backend:** Firebase JS SDK (`firebase/auth`, `firebase/firestore`, `firebase/storage`)
+- **Backend:** Firebase JS SDK (`firebase/auth`, `firebase/database`) on the Spark (free) plan — no billing required
 - **Shared Expo Config:** [`@jbelborja/expo-kit`](https://github.com/jbelborja/expo-kit) (`plugin` and `firebase` helpers)
 - **Styling:** `twrnc` (Tailwind utility classes for React Native)
 - **CI/CD:** Reusable workflows from [`jbelborja/shared-workflows`](https://github.com/jbelborja/shared-workflows)
@@ -29,8 +29,8 @@ A cross-platform **React Native + Expo (TypeScript)** app for practicing 30 Engl
 ```text
 .
 ├── app.config.ts                 # Dynamic Expo config (schemes, baseUrl, Android permissions, expo-kit plugin)
-├── firebase.json                 # Firebase CLI config pointing to firestore.rules
-├── firestore.rules               # Per-user Firestore security rules for quiz results
+├── firebase.json                 # Firebase CLI config pointing to database.rules.json
+├── database.rules.json           # Per-user Realtime Database security rules for quiz results
 ├── .env.example                  # Required EXPO_PUBLIC_FIREBASE_* environment variables
 ├── .github/workflows/
 │   ├── build-mobile.yml          # Version bump + shared mobile build + version.json release upload
@@ -41,11 +41,11 @@ A cross-platform **React Native + Expo (TypeScript)** app for practicing 30 Engl
     │   └── firebase.ts           # Single cross-platform Firebase setup via initExpoFirebase({ config })
     ├── context/
     │   ├── AuthContext.tsx       # Auth state & sign-in/out actions
-    │   └── SessionContext.tsx    # Quiz history state & Firestore sync
+    │   └── SessionContext.tsx    # Quiz history state & Realtime Database sync
     ├── navigation/
     │   └── types.ts              # RootStackParamList
     ├── services/
-    │   ├── userService.ts        # Firestore read/write helpers
+    │   ├── userService.ts        # Realtime Database read/write helpers
     │   └── appUpdate.ts          # GitHub Releases update check & APK downloader
     ├── screens/                  # Login, Register, ForgotPassword, Home, Quiz, Summary, Profile
     ├── components/
@@ -81,6 +81,7 @@ cp .env.example .env
 EXPO_PUBLIC_FIREBASE_API_KEY=...
 EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=...
 EXPO_PUBLIC_FIREBASE_PROJECT_ID=...
+EXPO_PUBLIC_FIREBASE_DATABASE_URL=... # optional for default US RTDB; required for regional RTDB URLs
 EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=...
 EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=...
 EXPO_PUBLIC_FIREBASE_APP_ID=...
